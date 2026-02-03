@@ -2,9 +2,10 @@
 
 use core::fmt::Display;
 
-use crate::{math, CacheKey, CacheKeyFlags, Color};
+use crate::{math, CacheKey, CacheKeyFlags, Color, VariationSetting};
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
+use alloc::sync::Arc;
 
 #[cfg(not(feature = "std"))]
 use core_maths::CoreFloat;
@@ -20,6 +21,8 @@ pub struct LayoutGlyph {
     pub font_size: f32,
     /// Font weight of the glyph
     pub font_weight: fontdb::Weight,
+    /// Font variations applied to the glyph
+    pub font_variations: Arc<[VariationSetting]>,
     /// Line height of the glyph, will override buffer setting
     pub line_height_opt: Option<f32>,
     /// Font id of the glyph
@@ -84,6 +87,7 @@ impl LayoutGlyph {
                 math::truncf((self.y - y_offset).mul_add(scale, offset.1)), // Hinting in Y axis
             ),
             self.font_weight,
+            self.font_variations.clone(),
             self.cache_key_flags,
         );
 

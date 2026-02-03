@@ -5,12 +5,13 @@
 use crate::fallback::FontFallbackIter;
 use crate::{
     math, Align, AttrsList, CacheKeyFlags, Color, Font, FontSystem, Hinting, LayoutGlyph,
-    LayoutLine, Metrics, Wrap,
+    LayoutLine, Metrics, VariationSetting, Wrap,
 };
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
 use alloc::collections::VecDeque;
+use alloc::sync::Arc;
 use core::cmp::{max, min};
 use core::fmt;
 use core::mem;
@@ -151,6 +152,7 @@ fn shape_fallback(
     assert_eq!(rtl, span_rtl);
 
     let attrs = attrs_list.get_span(start_run);
+    let run_variations = Arc::<[VariationSetting]>::from(attrs.font_variations.as_slice());
     let mut rb_font_features = Vec::new();
 
     // Convert attrs::Feature to harfrust::Feature
@@ -229,6 +231,7 @@ fn shape_fallback(
             font_monospace_em_width: font.monospace_em_width(),
             font_id: font.id(),
             font_weight: attrs.weight,
+            font_variations: run_variations.clone(),
             glyph_id: info.glyph_id.try_into().expect("failed to cast glyph ID"),
             //TODO: color should not be related to shaping
             color_opt: attrs.color_opt,
@@ -298,6 +301,7 @@ fn shape_run(
     log::trace!("      Run {:?}: '{}'", &scripts, &line[start_run..end_run],);
 
     let attrs = attrs_list.get_span(start_run);
+    let run_variations = Arc::<[VariationSetting]>::from(attrs.font_variations.as_slice());
 
     let fonts = font_system.get_font_matches(&attrs);
 
@@ -309,6 +313,7 @@ fn shape_run(
         &scripts,
         &line[start_run..end_run],
         attrs.weight,
+        run_variations.clone(),
     );
 
     let font = font_iter.next().expect("no default font found");
@@ -481,6 +486,7 @@ fn shape_skip(
     end_run: usize,
 ) {
     let attrs = attrs_list.get_span(start_run);
+    let run_variations = Arc::<[VariationSetting]>::from(attrs.font_variations.as_slice());
     let fonts = font_system.get_font_matches(&attrs);
 
     let default_families = [&attrs.family];
@@ -491,6 +497,7 @@ fn shape_skip(
         &[],
         "",
         attrs.weight,
+        run_variations.clone(),
     );
 
     let font = font_iter.next().expect("no default font found");
@@ -526,6 +533,7 @@ fn shape_skip(
                     font_monospace_em_width,
                     font_id,
                     font_weight: attrs.weight,
+                    font_variations: run_variations.clone(),
                     glyph_id,
                     color_opt: attrs.color_opt,
                     metadata: attrs.metadata,
@@ -550,6 +558,7 @@ pub struct ShapeGlyph {
     pub font_monospace_em_width: Option<f32>,
     pub font_id: fontdb::ID,
     pub font_weight: fontdb::Weight,
+    pub font_variations: Arc<[VariationSetting]>,
     pub glyph_id: u16,
     pub color_opt: Option<Color>,
     pub metadata: usize,
@@ -558,7 +567,7 @@ pub struct ShapeGlyph {
 }
 
 impl ShapeGlyph {
-    const fn layout(
+    fn layout(
         &self,
         font_size: f32,
         line_height_opt: Option<f32>,
@@ -574,6 +583,7 @@ impl ShapeGlyph {
             line_height_opt,
             font_id: self.font_id,
             font_weight: self.font_weight,
+            font_variations: self.font_variations.clone(),
             glyph_id: self.glyph_id,
             x,
             y,

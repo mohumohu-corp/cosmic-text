@@ -17,27 +17,57 @@ fn swash_image(
     context: &mut ScaleContext,
     cache_key: CacheKey,
 ) -> Option<SwashImage> {
-    let Some(font) = font_system.get_font(cache_key.font_id, cache_key.font_weight) else {
+    let Some(font) = font_system.get_font(
+        cache_key.font_id,
+        cache_key.font_weight,
+        cache_key.font_variations.clone(),
+    ) else {
         log::warn!("did not find font {:?}", cache_key.font_id);
         return None;
     };
-
-    let variable_width = font
-        .as_swash()
-        .variations()
-        .find_by_tag(swash::Tag::from_be_bytes(*b"wght"));
 
     // Build the scaler
     let mut scaler = context
         .builder(font.as_swash())
         .size(f32::from_bits(cache_key.font_size_bits))
         .hint(!cache_key.flags.contains(CacheKeyFlags::DISABLE_HINTING));
-    if let Some(variation) = variable_width {
-        scaler = scaler.variations(std::iter::once(swash::Setting {
-            tag: swash::Tag::from_be_bytes(*b"wght"),
-            value: f32::from(cache_key.font_weight.0)
-                .clamp(variation.min_value(), variation.max_value()),
-        }));
+
+    let mut settings: Vec<swash::Setting<f32>> = Vec::new();
+    let mut has_wght = false;
+    for setting in cache_key.font_variations.iter() {
+        if setting.tag == *b"wght" {
+            has_wght = true;
+        }
+        if let Some(variation) = font
+            .as_swash()
+            .variations()
+            .find_by_tag(swash::Tag::from_be_bytes(setting.tag))
+        {
+            settings.push(swash::Setting {
+                tag: swash::Tag::from_be_bytes(setting.tag),
+                value: setting
+                    .value
+                    .clamp(variation.min_value(), variation.max_value()),
+            });
+        }
+    }
+
+    if !has_wght {
+        if let Some(variation) = font
+            .as_swash()
+            .variations()
+            .find_by_tag(swash::Tag::from_be_bytes(*b"wght"))
+        {
+            settings.push(swash::Setting {
+                tag: swash::Tag::from_be_bytes(*b"wght"),
+                value: f32::from(cache_key.font_weight.0)
+                    .clamp(variation.min_value(), variation.max_value()),
+            });
+        }
+    }
+
+    if !settings.is_empty() {
+        scaler = scaler.variations(settings.into_iter());
     }
     let mut scaler = scaler.build();
 
@@ -84,7 +114,11 @@ fn swash_outline_commands(
 ) -> Option<Box<[swash::zeno::Command]>> {
     use swash::zeno::PathData as _;
 
-    let Some(font) = font_system.get_font(cache_key.font_id, cache_key.font_weight) else {
+    let Some(font) = font_system.get_font(
+        cache_key.font_id,
+        cache_key.font_weight,
+        cache_key.font_variations.clone(),
+    ) else {
         log::warn!("did not find font {:?}", cache_key.font_id);
         return None;
     };
@@ -93,8 +127,46 @@ fn swash_outline_commands(
     let mut scaler = context
         .builder(font.as_swash())
         .size(f32::from_bits(cache_key.font_size_bits))
-        .hint(!cache_key.flags.contains(CacheKeyFlags::DISABLE_HINTING))
-        .build();
+        .hint(!cache_key.flags.contains(CacheKeyFlags::DISABLE_HINTING));
+
+    let mut settings: Vec<swash::Setting<f32>> = Vec::new();
+    let mut has_wght = false;
+    for setting in cache_key.font_variations.iter() {
+        if setting.tag == *b"wght" {
+            has_wght = true;
+        }
+        if let Some(variation) = font
+            .as_swash()
+            .variations()
+            .find_by_tag(swash::Tag::from_be_bytes(setting.tag))
+        {
+            settings.push(swash::Setting {
+                tag: swash::Tag::from_be_bytes(setting.tag),
+                value: setting
+                    .value
+                    .clamp(variation.min_value(), variation.max_value()),
+            });
+        }
+    }
+
+    if !has_wght {
+        if let Some(variation) = font
+            .as_swash()
+            .variations()
+            .find_by_tag(swash::Tag::from_be_bytes(*b"wght"))
+        {
+            settings.push(swash::Setting {
+                tag: swash::Tag::from_be_bytes(*b"wght"),
+                value: f32::from(cache_key.font_weight.0)
+                    .clamp(variation.min_value(), variation.max_value()),
+            });
+        }
+    }
+
+    if !settings.is_empty() {
+        scaler = scaler.variations(settings.into_iter());
+    }
+    let mut scaler = scaler.build();
 
     // Scale the outline
     let mut outline = scaler
@@ -154,7 +226,7 @@ impl SwashCache {
         cache_key: CacheKey,
     ) -> &Option<SwashImage> {
         self.image_cache
-            .entry(cache_key)
+            .entry(cache_key.clone())
             .or_insert_with(|| swash_image(font_system, &mut self.context, cache_key))
     }
 
@@ -165,7 +237,7 @@ impl SwashCache {
         cache_key: CacheKey,
     ) -> Option<&[swash::zeno::Command]> {
         self.outline_command_cache
-            .entry(cache_key)
+            .entry(cache_key.clone())
             .or_insert_with(|| swash_outline_commands(font_system, &mut self.context, cache_key))
             .as_deref()
     }

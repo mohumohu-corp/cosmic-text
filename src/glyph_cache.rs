@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+use alloc::sync::Arc;
+
+use crate::VariationSetting;
+
 bitflags::bitflags! {
     /// Flags that change rendering
     #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -15,7 +19,7 @@ bitflags::bitflags! {
 }
 
 /// Key for building a glyph cache
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct CacheKey {
     /// Font ID
     pub font_id: fontdb::ID,
@@ -29,6 +33,8 @@ pub struct CacheKey {
     pub y_bin: SubpixelBin,
     /// Font weight
     pub font_weight: fontdb::Weight,
+    /// Font variations
+    pub font_variations: Arc<[VariationSetting]>,
     /// [`CacheKeyFlags`]
     pub flags: CacheKeyFlags,
 }
@@ -40,6 +46,7 @@ impl CacheKey {
         font_size: f32,
         pos: (f32, f32),
         weight: fontdb::Weight,
+        font_variations: Arc<[VariationSetting]>,
         flags: CacheKeyFlags,
     ) -> (Self, i32, i32) {
         let (x, x_bin) = SubpixelBin::new(pos.0);
@@ -53,6 +60,7 @@ impl CacheKey {
                 y_bin,
                 flags,
                 font_weight: weight,
+                font_variations,
             },
             x,
             y,

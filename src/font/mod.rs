@@ -16,6 +16,8 @@ use alloc::sync::Arc;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 use fontdb::Style;
+
+use crate::VariationSetting;
 use self_cell::self_cell;
 
 pub mod fallback;
@@ -119,7 +121,12 @@ impl Font {
 }
 
 impl Font {
-    pub fn new(db: &fontdb::Database, id: fontdb::ID, weight: fontdb::Weight) -> Option<Self> {
+    pub fn new(
+        db: &fontdb::Database,
+        id: fontdb::ID,
+        weight: fontdb::Weight,
+        variations: &[VariationSetting],
+    ) -> Option<Self> {
         let info = db.face(id)?;
 
         let data = match &info.source {
@@ -138,9 +145,18 @@ impl Font {
         // `ShaperData`, and once to create the persistent `FontRef` tied to the
         // lifetime of the face data.
         let font_ref = FontRef::from_index((*data).as_ref(), info.index).ok()?;
-        let location = font_ref
-            .axes()
-            .location([(Tag::new(b"wght"), weight.0 as f32)]);
+        let mut settings: Vec<(Tag, f32)> = Vec::with_capacity(variations.len() + 1);
+        let mut has_wght = false;
+        for setting in variations {
+            settings.push((Tag::new(&setting.tag), setting.value));
+            if setting.tag == *b"wght" {
+                has_wght = true;
+            }
+        }
+        if !has_wght {
+            settings.push((Tag::new(b"wght"), weight.0 as f32));
+        }
+        let location = font_ref.axes().location(settings);
         let metrics = font_ref.metrics(Size::unscaled(), &location);
 
         let monospace_fallback = if cfg!(feature = "monospace_fallback") {

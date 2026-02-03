@@ -1,4 +1,4 @@
-use crate::{Attrs, Font, FontMatchAttrs, HashMap, ShapeBuffer};
+use crate::{Attrs, Font, FontMatchAttrs, HashMap, ShapeBuffer, VariationSetting};
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::string::String;
@@ -57,6 +57,13 @@ impl FontMatchKey {
             id,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct FontCacheKey {
+    id: fontdb::ID,
+    weight: fontdb::Weight,
+    variations: Arc<[VariationSetting]>,
 }
 
 struct FontCachedCodepointSupportInfo {
@@ -127,7 +134,7 @@ pub struct FontSystem {
     db: fontdb::Database,
 
     /// Cache for loaded fonts from the database.
-    font_cache: HashMap<(fontdb::ID, fontdb::Weight), Option<Arc<Font>>>,
+    font_cache: HashMap<FontCacheKey, Option<Arc<Font>>>,
 
     /// Sorted unique ID's of all Monospace fonts in DB
     monospace_font_ids: Vec<fontdb::ID>,
@@ -289,15 +296,25 @@ impl FontSystem {
     }
 
     /// Get a font by its ID and weight.
-    pub fn get_font(&mut self, id: fontdb::ID, weight: fontdb::Weight) -> Option<Arc<Font>> {
+    pub fn get_font(
+        &mut self,
+        id: fontdb::ID,
+        weight: fontdb::Weight,
+        font_variations: Arc<[VariationSetting]>,
+    ) -> Option<Arc<Font>> {
+        let key = FontCacheKey {
+            id,
+            weight,
+            variations: font_variations.clone(),
+        };
         self.font_cache
-            .entry((id, weight))
+            .entry(key)
             .or_insert_with(|| {
                 #[cfg(feature = "std")]
                 unsafe {
                     self.db.make_shared_face_data(id);
                 }
-                if let Some(font) = Font::new(&self.db, id, weight) {
+                if let Some(font) = Font::new(&self.db, id, weight, &font_variations) {
                     Some(Arc::new(font))
                 } else {
                     log::warn!(
@@ -334,7 +351,8 @@ impl FontSystem {
         weight: fontdb::Weight,
         word: &str,
     ) -> Option<usize> {
-        self.get_font(id, weight).map(|font| {
+        let empty_variations: Arc<[VariationSetting]> = Arc::from([]);
+        self.get_font(id, weight, empty_variations).map(|font| {
             let code_points = font.unicode_codepoints();
             let cache = self
                 .font_codepoint_support_info_cache

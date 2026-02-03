@@ -192,6 +192,75 @@ impl FontFeatures {
     }
 }
 
+/// A font variation axis setting.
+#[derive(Clone, Copy, Debug)]
+pub struct VariationSetting {
+    pub tag: [u8; 4],
+    pub value: f32,
+}
+
+impl VariationSetting {
+    pub const fn new(tag: [u8; 4], value: f32) -> Self {
+        Self { tag, value }
+    }
+}
+
+impl PartialEq for VariationSetting {
+    fn eq(&self, other: &Self) -> bool {
+        if self.tag != other.tag {
+            return false;
+        }
+        if self.value.is_nan() {
+            other.value.is_nan()
+        } else {
+            self.value == other.value
+        }
+    }
+}
+
+impl Eq for VariationSetting {}
+
+impl Hash for VariationSetting {
+    fn hash<H: Hasher>(&self, hasher: &mut H) {
+        const CANONICAL_NAN_BITS: u32 = 0x7fc0_0000;
+
+        self.tag.hash(hasher);
+        let bits = if self.value.is_nan() {
+            CANONICAL_NAN_BITS
+        } else {
+            // Add +0.0 to canonicalize -0.0 to +0.0
+            (self.value + 0.0).to_bits()
+        };
+        bits.hash(hasher);
+    }
+}
+
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
+pub struct FontVariations {
+    pub settings: Vec<VariationSetting>,
+}
+
+impl FontVariations {
+    pub const fn new() -> Self {
+        Self {
+            settings: Vec::new(),
+        }
+    }
+
+    pub fn set(&mut self, tag: [u8; 4], value: f32) -> &mut Self {
+        self.settings.push(VariationSetting::new(tag, value));
+        self
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.settings.is_empty()
+    }
+
+    pub fn as_slice(&self) -> &[VariationSetting] {
+        &self.settings
+    }
+}
+
 /// A wrapper for letter spacing to get around that f32 doesn't implement Eq and Hash
 #[derive(Clone, Copy, Debug)]
 pub struct LetterSpacing(pub f32);
@@ -238,6 +307,7 @@ pub struct Attrs<'a> {
     /// Letter spacing (tracking) in EM
     pub letter_spacing_opt: Option<LetterSpacing>,
     pub font_features: FontFeatures,
+    pub font_variations: FontVariations,
 }
 
 impl<'a> Attrs<'a> {
@@ -256,6 +326,7 @@ impl<'a> Attrs<'a> {
             metrics_opt: None,
             letter_spacing_opt: None,
             font_features: FontFeatures::new(),
+            font_variations: FontVariations::new(),
         }
     }
 
@@ -319,12 +390,18 @@ impl<'a> Attrs<'a> {
         self
     }
 
+    /// Set [`FontVariations`]
+    pub fn font_variations(mut self, font_variations: FontVariations) -> Self {
+        self.font_variations = font_variations;
+        self
+    }
     /// Check if this set of attributes can be shaped with another
     pub fn compatible(&self, other: &Self) -> bool {
         self.family == other.family
             && self.stretch == other.stretch
             && self.style == other.style
             && self.weight == other.weight
+            && self.font_variations == other.font_variations
     }
 }
 
@@ -363,6 +440,7 @@ pub struct AttrsOwned {
     /// Letter spacing (tracking) in EM
     pub letter_spacing_opt: Option<LetterSpacing>,
     pub font_features: FontFeatures,
+    pub font_variations: FontVariations,
 }
 
 impl AttrsOwned {
@@ -378,6 +456,7 @@ impl AttrsOwned {
             metrics_opt: attrs.metrics_opt,
             letter_spacing_opt: attrs.letter_spacing_opt,
             font_features: attrs.font_features.clone(),
+            font_variations: attrs.font_variations.clone(),
         }
     }
 
@@ -393,6 +472,7 @@ impl AttrsOwned {
             metrics_opt: self.metrics_opt,
             letter_spacing_opt: self.letter_spacing_opt,
             font_features: self.font_features.clone(),
+            font_variations: self.font_variations.clone(),
         }
     }
 }

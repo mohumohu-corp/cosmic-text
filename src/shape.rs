@@ -849,6 +849,8 @@ impl ShapeSpan {
                     if c1.is_ascii_punctuation() && c2.is_ascii_punctuation() {
                         let probe_text = format!("{}{}", c1, c2);
                         let attrs = attrs_list.get_span(start_idx + end_lb);
+                        let run_variations =
+                            Arc::<[VariationSetting]>::from(attrs.font_variations.as_slice());
                         let fonts = font_system.get_font_matches(&attrs);
                         let default_families = [&attrs.family];
 
@@ -859,6 +861,7 @@ impl ShapeSpan {
                             &[],
                             &probe_text,
                             attrs.weight,
+                            run_variations.clone(),
                         );
 
                         if let Some(font) = font_iter.next() {
